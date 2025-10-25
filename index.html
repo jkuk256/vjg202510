@@ -1,0 +1,324 @@
+<!DOCTYPE html>
+
+<html>
+
+<head>
+<title>Výzva junior.guru – říjen 2025 ("Oběšenec," hádání slova)</title>
+
+<style>
+
+h1 {
+	font-family: sans-serif;
+	font-optical-sizing: auto;
+	font-weight: 500;
+	font-style: normal;
+	font-size: 144px;
+}
+
+h2 {
+	font-family: monospace;
+	font-optical-sizing: auto;
+	font-style: normal;
+	font-size: 72px;
+}
+
+.larger {
+	font-size: 200%;
+}
+
+.green {
+	color: lime;
+}
+
+</style>
+
+<script src="./fonts_all.js"></script>
+
+<script>
+// document.fonts.forEach((f) => { console.log(f);})
+
+var h1prompt = [
+	"Uhodni font!", "Uhodni písmo!", "Uhodni název písma!",
+	"Uhodneš název fontu?", "Uhodneš písmo?", "Uhodneš název písma?",
+	"Jaký je to font?", "Jaké je to písmo?",
+	"Jak se tento font jmenuje?", "Jak se toto písmo jmenuje?",
+	"Jak se jmenuje tento font?", "Jak se jmenuje toto písmo?",
+	"Poznáš tento font?", "Poznáš toto písmo?",
+	"Tipneš název fontu?", "Tipneš název písma?",
+	"Hádej, hádej, hadači, co je tohle za písmo!",
+];
+
+function $(id) { return document.getElementById(id); } // Plz, gimme some slack, ok? Would ne'er do that in prod code, I swear.
+
+Array.prototype.pickRandom = function pickRandom(ifEmpty = null) {
+	if ( this.length == 0 ) {
+		return ifEmpty;
+	}
+	return this[Math.trunc(Math.random() * this.length)];
+}
+
+function TheFont(fontEntry) {
+	this.fontEntry = fontEntry;
+	this.displayFamily = fontEntry.family;
+	this.cssFamily = this.displayFamily.replace(/ /g,"_");
+	this.variant = fontEntry.variants.pickRandom();
+	this.urlAbout = `https://fonts.google.com/specimen/${(fontEntry.family).replace(/ /g,"+")}`;
+	this.fontFile = fontEntry.files[this.variant];
+	this.fontFace = null; // use <TheFont>.load() to initialize and load the font
+	this.status = "init";
+
+	this.load = async function loadTheFont() {
+		this.fontFace = new FontFace(this.cssFamily, `url("${this.fontFile}")`, {});
+		console.log(`LOAD ${this.displayFamily} (${this.variant}): ${this.fontFile}`);
+		console.log(this.fontEntry);       // DBG
+		console.log(this.fontFace);        // DBG
+		console.log(this.fontFace.status); // DBG
+		await this.fontFace.load();
+		console.log(this.fontFace.status); // DBG
+		document.fonts.add(this.fontFace);
+
+		this.status = this.fontFace.status;
+		return this.status;
+	};
+
+	return this;
+}
+
+var app = {
+	fontIndex: {},
+	fontCategories: [],
+
+	// default entry (for testing)
+	fontName: "Placeholder Great Vibes",
+	fontVariant: "regular",
+	fontFile: "https://fonts.gstatic.com/s/greatvibes/v21/RWmMoKWR9v4ksMfaWd_JN-XHg6UKDXlq.woff2",
+	fontEntry: {
+		family: "Placeholder Great Vibes",
+		variants: ["regular"],
+		subsets: [
+			"cyrillic","cyrillic-ext","greek-ext","latin","latin-ext","vietnamese"
+		],
+		version: "v21",
+		lastModified: "2025-09-05",
+		files: {
+			"regular": "https://fonts.gstatic.com/s/greatvibes/v21/RWmMoKWR9v4ksMfaWd_JN-XHg6UKDXlq.woff2"
+		},
+		category: "handwriting",
+		kind: "webfonts#webfont",
+		menu: "https://fonts.gstatic.com/s/greatvibes/v21/RWmMoKWR9v4ksMfaWd_JN9XDiaQ.woff2",
+	},
+	// END of default entry (testing)
+
+	theFont: null, // font file etc. for the font the user is supposed to be guessing
+
+	init: async function init(fontList) {
+		// called only once at page load
+		// fontList is expected to be as per Google Fonts API format
+		// split the fonts based on their category so the random picks can be more varied
+		this.fontIndex = fontList.reduce((acc,e) => {
+			if ( acc[e.category] === undefined ) {
+				acc[e.category] = new Array(e);
+			} else {
+				acc[e.category].push(e);
+			}; return acc;
+		}, this.fontIndex)
+
+		// build a list of available font categories
+		for (let e in this.fontIndex) {
+			this.fontCategories.push(e);
+		}
+
+		// show how many fonts in each category
+		let acc = "";
+		for (let e in this.fontIndex) {
+			acc = acc.concat(`${e}: ${this.fontIndex[e].length} &bull; `);
+		}
+		$('fontListSum').innerHTML = acc.replace(/ &bull; $/,"");
+
+		// start a new round of the game
+		await this.newRound();
+
+	},
+
+	pickRandomFont: function pickRandomFont() {
+		return this.fontIndex[this.fontCategories.pickRandom()].pickRandom();
+	},
+
+	buildCharIndex: function buildCharIndex(text) {
+		// for each unique char in text, build a list of positions where it appears in text
+		let ci = {};
+		for (let i in text) {
+			let c = text[i];
+			if (ci[c] === undefined) {
+				ci[c] = [i];
+			} else {
+				ci[c].push(i);
+			}
+		}
+		return ci;
+	},
+
+	textToGuess: "",
+	textToGuessCharNo: 0,
+	textGuessedArray: [],
+	charIndex: {},
+	charsCorrect: [],
+	charsWrong: [],
+	gameOver: true,
+
+	gameHistory: [],
+
+	newRound: async function newRound() {
+		// initialize a new round of the game, inc. picking and loading a random Google font to be identified
+
+		// load the font from Google Fonts
+		this.theFont = new TheFont(this.pickRandomFont());
+		await this.theFont.load();
+
+		// initialize the game state
+		this.textToGuess = this.theFont.displayFamily;
+		this.textToGuessCharNo = // how many distinct characters to guess?, Used to test the "WIN" condition
+			this.textToGuess.toLowerCase()
+			.split("").toSorted().reduce((acc, cur) =>
+				cur === acc.prev ? acc : { count: acc.count + 1, prev: cur},
+				{count: 0, prev: null})
+			.count;
+		this.textGuessedArray = (new Array(this.textToGuess.length)).fill("-");
+		this.charIndex = {};
+		this.charsCorrect = [];
+		this.charsWrong = [];
+		this.gameOver = false; // "release the UI" so keydown events are processed
+
+		// TODO tohle je možná blbě, neschovává se tu nějaká race condition?
+		// Občas se to chovalo divně a u některých fontů to hlásilo chyby.
+		// Ale "await this.theFont.load()" se mělo vrátit, až je všechno hotové, tak nevím.
+		console.log("MAIN " + this.theFont.status);
+		if ( this.theFont.status == "loaded") { // OK
+			$('h1').style.fontFamily = this.theFont.cssFamily;
+			$('h1').innerHTML = h1prompt.pickRandom();
+		} else { // ERROR (probably; "error", "unloaded", "loading")
+			window.alert(`Couldn't load font: ${this.fontFamily}`);
+			// TODO error recovery nechávám na uživatelí
+		}
+
+		this.charIndex = this.buildCharIndex(this.textToGuess.toLowerCase());
+
+		// set up the "ui"
+		$('h1').classList.remove("green");
+		$('h2').classList.remove("green");
+		$('h2').innerHTML = this.textGuessedArray.join("");
+		$('goodGuess').innerHTML = "";
+		$('wrongGuess').innerHTML = "";
+		$('bbNext').textContent = "Nevim, další :-) (Enter)";
+		$('bbNext').classList.remove("green");
+
+
+		console.log(`--- ${this.theFont.displayFamily} (${this.theFont.variant}): ${this.theFont.urlAbout}(${this.theFont.fontEntry.category})`);
+	},
+
+	endRound: function endRound() {
+		// "clean up" the game state
+		// (but actually not, all loaded fonts are retained till the user closes the window)
+		this.gameHistory.push(this.theFont);
+		this.gameOver = true; // duplicate, was setup with the last correct keypress
+
+		// update the list of finished rounds so the user can see the results
+		// and click links to Google Fonts
+		let gh = $('gameHistory');
+		let cl = this.charsCorrect.length, wl = this.charsWrong.length;
+		let rawScore = cl/(cl+wl);
+		let score = (rawScore > .99) ? "100" : (100*rawScore).toPrecision(2);
+		gh.innerHTML = `<a href="${this.theFont.urlAbout}">${this.theFont.displayFamily} (${this.theFont.variant})</a>, ${this.theFont.fontEntry.category} –– ${score}% (${cl}:${wl})<br/>${gh.innerHTML}`;
+	},
+
+	keyRE: new RegExp(/^([A-Za-z0-9 ]|(Enter))$/), // ??? (odpovídá to specu pro font-family?)
+
+	eventKeyDown(event) {
+		// probably does way too much and some of the tasks
+		// should be pushed out of the handler and made asynchronous
+
+		if ( event.repeat ) {
+			return false;
+		}
+
+		if ( !this.keyRE.test(event.key) ) {
+			console.log(`IGNORED ${event.key} ${event.isComposing}`);
+			return false;
+		}
+
+		// Pressing "Enter" end the current round and loads a new font to be guessed
+		// some heavy processing in here, ie. loading the font from Google Fonts
+		if ( event.key === "Enter") {
+			this.endRound();
+			this.newRound();
+			return true;
+		}
+
+		// ignore alphanumeric keys if the player already guessed all the letters
+		// to prevent them from spoiling the results
+		if ( this.gameOver ) {
+			return true;
+		}
+
+		// check if the pressed key is present in the word and update accordingly
+		let c = event.key.toLowerCase();
+		let cix = this.charIndex[c];
+		if ( cix === undefined ) { // BAD GUESS
+			if ( !this.charsWrong.includes(c) ) {
+				this.charsWrong.push(c);
+				$('wrongGuess').innerHTML = this.charsWrong.join("");
+			}
+		} else { // GOOD GUESS
+			if ( !this.charsCorrect.includes(c) ) {
+				for (let i in cix) {
+					this.textGuessedArray[cix[i]] = this.textToGuess[cix[i]];
+				}
+				this.charsCorrect.push(c);
+				// console.log(this.textToGuessCharNo - this.charsCorrect.length); // DBG
+				$('goodGuess').innerHTML = this.charsCorrect.join("");
+				$('h2').innerHTML = this.textGuessedArray.join("");
+			}
+			if ( !app.textGuessedArray.includes("-") ) { // last letter guessed
+				this.gameOver = true; // to block further the alphanumeric keypresses
+				// show visual clues the player guessed all the letters
+				$('h1').classList.add("green");
+				$('h2').classList.add("green");
+				$('bbNext').textContent = "Hurá, jdeme na další! (Enter)";
+				$('bbNext').classList.add("green");
+			}
+		}
+
+		return true;
+	}
+};
+
+
+</script>
+
+</head>
+
+<body onload="javascript:app.init(googleFontsList);" onkeydown="javascript:app.eventKeyDown(event);">
+<h1 id="h1" align="center"></h1>
+<p align="center">
+Název písma může obsahovat základní písmena latinky bez diakritiky, číslice a mezery.<br/>
+V seznamu jsou i východoasijská písma, národní školní tažená písma, UI ikony apod.<br/>
+Nápověda v konzoli (F12).
+</p>
+<h2 id="h2" align="center"></h2>
+<p class="larger" align="center">
+Je ve slově: <span id='goodGuess'></span><br/>
+Není ve slově: <span id='wrongGuess'></span>
+<div align="center">
+<form onsubmit="return false;">
+<button id="bb" type="button" onclick="javascript:$('bb').hidden = true; $('tt').hidden = false; $('tt').disabled = false; $('tt').focus(); return false;">Potřebuju klávesnici!</button><br/>
+<input id="tt" type="text" value="" hidden="true" disabled="true"
+	onsubmit="return false;" onkeydown="return false;"></input>
+</form>
+</p>
+<button id="bbNext" class="larger" onClick="app.endRound();app.newRound();return false;">Nevim, další :-) (Enter)</button>
+</div>
+<p id="fontListSum" align="center"></p>
+<p id="gameHistory" align="center"></p>
+</body>
+
+</html>
